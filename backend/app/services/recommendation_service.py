@@ -17,6 +17,13 @@ from app.analysis.candidate_scoring import MAX_SHORTLISTED_PER_SECTOR, shortlist
 from app.analysis.fund_scoring import shortlist_funds
 from app.analysis.fund_snapshot_builder import build_fund_snapshots
 from app.analysis.stock_snapshot_builder import build_stock_snapshots
+from app.analysis.trade_plan import (
+    TradeLevels,
+    WeightedPick,
+    compute_trade_levels,
+    size_positions,
+    summarize_trade_plan,
+)
 from app.core.app_exceptions import MarketDataError, ProviderNotConnectedError
 from app.core.app_settings import AppSettings, get_settings
 from app.db.orm_models import RecommendationRecord
@@ -84,13 +91,18 @@ def generate_recommendation(session: Session, request: RecommendationRequest) ->
         fund_candidates = shortlist_funds(fund_result.snapshots, request.risk_level, limit=fund_limit)
 
     _require_enough_candidates(request, stock_candidates, fund_candidates)
+    trade_levels = (
+        {c.snapshot.ticker: compute_trade_levels(c.snapshot.technicals, request.horizon_months) for c in stock_candidates}
+        if request.has_trade_plan
+        else {}
+    )
     logger.info(
         "Asking %s (%s) to choose from %d stocks + %d funds",
         provider.display_name, model_name, len(stock_candidates), len(fund_candidates),
     )
 
     agent = RecommendationAgent(provider, model_name, max_picks=settings.max_stocks_per_recommendation)
-    parsed = agent.recommend(request, stock_candidates, fund_candidates)
+    parsed = agent.recommend(request, stock_candidates, fund_candidates, trade_levels=trade_levels)
 
     allocations = calculate_allocations(
         parsed,
@@ -130,8 +142,34 @@ def generate_recommendation(session: Session, request: RecommendationRequest) ->
         stock_universe_label=universe_label,
         stocks_screened=stocks_screened,
     )
+    if trade_levels:
+        _attach_trade_plan(response, request, trade_levels)
     update_recommendation_response_json(session, record, response.model_dump_json())
     return response
+
+
+def _attach_trade_plan(
+    response: RecommendationResponse, request: RecommendationRequest, trade_levels: dict[str, TradeLevels]
+) -> None:
+    """Entry/stop/target per stock, with share counts cut so every stop together stays within the loss limit."""
+    plans = size_positions(
+        [WeightedPick(a.ticker, a.weight_percent, trade_levels[a.ticker]) for a in response.allocations],
+        capital=request.amount,
+        max_loss_percent=request.max_loss_percent,
+    )
+    for allocation in response.allocations:
+        plan = plans[allocation.ticker]
+        allocation.trade_plan = plan
+        allocation.amount = plan.position_cost
+        allocation.approx_whole_shares = plan.shares
+    response.trade_plan_summary = summarize_trade_plan(
+        list(plans.values()),
+        capital=request.amount,
+        horizon_months=request.horizon_months,
+        target_return_percent=request.target_return_percent,
+        max_loss_percent=request.max_loss_percent,
+        start=response.created_at.date(),
+    )
 
 
 def _shortlist_limits(request: RecommendationRequest, settings: AppSettings) -> tuple[int, int]:

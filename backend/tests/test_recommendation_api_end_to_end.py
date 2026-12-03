@@ -113,9 +113,12 @@ def test_one_time_recommendation_is_split_in_rupees_and_saved(client_and_provide
     assert response.status_code == 201, response.text
     body = response.json()
     allocations = {a["ticker"]: a for a in body["allocations"]}
-    assert allocations["TCS.NS"]["amount"] == 35000
+    # One-time stock plans buy whole shares at the entry price, within each pick's weight of the capital.
+    assert allocations["TCS.NS"]["weight_percent"] == 70
     assert allocations["TCS.NS"]["approx_whole_shares"] == 8
-    assert allocations["ITC.NS"]["amount"] == 15000
+    assert allocations["TCS.NS"]["amount"] == 32000
+    assert allocations["ITC.NS"]["approx_whole_shares"] == 33
+    assert allocations["ITC.NS"]["amount"] == 14850
     assert body["skipped_tickers"] == {"BAD.NS": "No price history found"}
     assert "not licensed financial advice" in body["disclaimer"]
     assert "One-time lump sum" in provider.prompts[0]
@@ -268,3 +271,48 @@ def test_sector_only_indices_are_not_capped_per_sector(client_and_provider, monk
         )
         assert response.status_code == 201, response.text
     assert seen == [None, 3]
+
+
+def test_one_time_stock_plan_has_levels_and_respects_the_loss_limit(client_and_provider):
+    client, provider = client_and_provider
+    response = client.post(
+        "/api/recommendations",
+        json={"investment_mode": "one_time", "amount": 50000, "risk_level": 3, "provider_id": "ollama",
+              "universe_source": "custom", "custom_tickers": ["tcs", "itc", "infy"],
+              "horizon_months": 6, "target_return_percent": 40, "max_loss_percent": 2},
+    )
+    assert response.status_code == 201, response.text
+    body = response.json()
+    tcs = next(a for a in body["allocations"] if a["ticker"] == "TCS.NS")["trade_plan"]
+    assert tcs["stop_loss"] < tcs["entry_price"] < tcs["target_price"]
+    assert tcs["reward_to_risk"] >= 2
+    summary = body["trade_plan_summary"]
+    assert summary["horizon_months"] == 6 and summary["max_loss_percent"] == 2
+    assert summary["loss_if_all_stops"] <= 50000 * 0.02
+    assert summary["cash_held_back"] > 0  # a 2% loss limit forces smaller positions
+    assert summary["meets_target"] is False and "short of your 40% target" in summary["note"]
+    assert "loss limit keeps the positions small" in summary["note"]
+    prompt = provider.prompts[0]
+    assert "Trade plan: hold for up to 6 months" in prompt and '"stop":' in prompt
+
+
+def test_no_trade_plan_for_recurring_or_funds(client_and_provider):
+    client, provider = client_and_provider
+    recurring = client.post(
+        "/api/recommendations",
+        json={"investment_mode": "recurring", "recurring_frequency": "monthly", "amount": 10000, "risk_level": 3,
+              "provider_id": "ollama", "universe_source": "custom", "custom_tickers": ["tcs", "itc"]},
+    ).json()
+    assert recurring["trade_plan_summary"] is None
+    assert all(a["trade_plan"] is None for a in recurring["allocations"])
+    assert '"stop":' not in provider.prompts[-1]
+
+
+def test_unsupported_horizon_is_rejected(client_and_provider):
+    client, _ = client_and_provider
+    response = client.post(
+        "/api/recommendations",
+        json={"investment_mode": "one_time", "amount": 50000, "risk_level": 3, "provider_id": "ollama",
+              "horizon_months": 5},
+    )
+    assert response.status_code == 422 and "horizon_months" in response.text

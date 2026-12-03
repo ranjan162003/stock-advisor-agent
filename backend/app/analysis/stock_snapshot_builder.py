@@ -12,6 +12,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 
+import pandas as pd
 from sqlalchemy.orm import Session
 
 from app.analysis.candidate_scoring import prescreen_tickers
@@ -20,7 +21,7 @@ from app.analysis.technical_indicators import compute_technical_indicators
 from app.core.app_settings import AppSettings
 from app.data_sources.default_stock_universe import DEFAULT_UNIVERSE_BY_TICKER
 from app.data_sources.news_headlines_client import fetch_recent_headlines
-from app.data_sources.yfinance_market_data_client import fetch_closing_price_history, fetch_company_profile
+from app.data_sources.yfinance_market_data_client import fetch_company_profile, fetch_daily_bars
 from app.db.repositories.market_data_cache_repository import load_fresh_cached_snapshots, save_snapshots_to_cache
 from app.schemas.market_data_schemas import StockSnapshot, TechnicalIndicators, UniverseStock
 
@@ -74,9 +75,9 @@ def build_stock_snapshots(
     fetched: list[StockSnapshot] = []
     if to_fetch:
         need_prices = [t for t in to_fetch if t not in technicals]
-        closes_by_ticker = fetch_closing_price_history(need_prices, settings.price_history_period) if need_prices else {}
-        skipped.update({t: NO_PRICE_HISTORY_REASON for t in need_prices if t not in closes_by_ticker})
-        technicals.update({t: compute_technical_indicators(closes) for t, closes in closes_by_ticker.items()})
+        bars_by_ticker = fetch_daily_bars(need_prices, settings.price_history_period) if need_prices else {}
+        skipped.update({t: NO_PRICE_HISTORY_REASON for t in need_prices if t not in bars_by_ticker})
+        technicals.update({t: _indicators(bars) for t, bars in bars_by_ticker.items()})
         ready = [t for t in to_fetch if t in technicals]
 
         with ThreadPoolExecutor(max_workers=settings.market_data_fetch_workers) as pool:
@@ -105,15 +106,19 @@ def _technicals_for_all(
     missing = [t for t in tickers if t not in technicals]
     skipped: dict[str, str] = {}
     if missing:
-        closes_by_ticker = fetch_closing_price_history(missing, settings.price_history_period)
-        skipped = {t: NO_PRICE_HISTORY_REASON for t in missing if t not in closes_by_ticker}
-        fresh = {t: compute_technical_indicators(closes) for t, closes in closes_by_ticker.items()}
+        bars_by_ticker = fetch_daily_bars(missing, settings.price_history_period)
+        skipped = {t: NO_PRICE_HISTORY_REASON for t in missing if t not in bars_by_ticker}
+        fresh = {t: _indicators(bars) for t, bars in bars_by_ticker.items()}
         technicals.update(fresh)
         save_snapshots_to_cache(
             session, {PRICE_CACHE_PREFIX + t: v for t, v in fresh.items()}, fetched_at=datetime.now(timezone.utc)
         )
     logger.info("Price screen: %d tickers, %d downloaded, %d without prices", len(tickers), len(missing), len(skipped))
     return technicals, skipped
+
+
+def _indicators(bars: pd.DataFrame) -> TechnicalIndicators:
+    return compute_technical_indicators(bars["Close"], highs=bars["High"], lows=bars["Low"])
 
 
 def _known_stock(ticker: str, known: dict[str, UniverseStock]) -> UniverseStock | None:

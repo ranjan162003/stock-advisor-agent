@@ -107,13 +107,17 @@ def fake_market(monkeypatch):
 
     def fake_prices(tickers, period):
         calls["price_batches"].append(list(tickers))
-        return {t: closes(t) for t in tickers if not t.startswith("DEAD")}
+        return {
+            t: pd.DataFrame({"High": closes(t) * 1.01, "Low": closes(t) * 0.99, "Close": closes(t)})
+            for t in tickers
+            if not t.startswith("DEAD")
+        }
 
     def fake_profile(ticker):
         calls["profiles"].append(ticker)
         return {"sector": "Yahoo sector", "longName": f"{ticker} Ltd"}
 
-    monkeypatch.setattr(stock_snapshot_builder, "fetch_closing_price_history", fake_prices)
+    monkeypatch.setattr(stock_snapshot_builder, "fetch_daily_bars", fake_prices)
     monkeypatch.setattr(stock_snapshot_builder, "fetch_company_profile", fake_profile)
     monkeypatch.setattr(stock_snapshot_builder, "fetch_recent_headlines", lambda *args: [])
     return calls

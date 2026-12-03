@@ -2,7 +2,11 @@ import { ArrowDownRight, ArrowUpRight, Minus, RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
 import { recommendationApi } from "../../api/recommendationApi";
-import type { RecommendationPerformance, RecommendationResponse } from "../../types/recommendation.types";
+import type {
+  RecommendationPerformance,
+  RecommendationResponse,
+  TradePlanStatus,
+} from "../../types/recommendation.types";
 import {
   formatDateTime,
   formatInr,
@@ -89,7 +93,12 @@ export function PerformanceSincePanel({ recommendation: rec }: { recommendation:
           <ul className="performance__rows">
             {performance.holdings.map((h) => (
               <li key={h.ticker} className="performance__row">
-                <span className="performance__name">{h.display_name}</span>
+                <span className="performance__name">
+                  {h.display_name}
+                  {h.plan_status && (
+                    <span className={`plan-status plan-status--${h.plan_status}`}>{PLAN_STATUS_LABELS[h.plan_status]}</span>
+                  )}
+                </span>
                 <span className="performance__prices">
                   {formatInrPrecise(h.price_then)} → {h.price_now === null ? "—" : formatInrPrecise(h.price_now)}
                 </span>
@@ -126,3 +135,11 @@ function DirectionIcon({ value, size }: { value: number | null | undefined; size
   const Icon = dir === "up" ? ArrowUpRight : dir === "down" ? ArrowDownRight : Minus;
   return <Icon size={size} aria-hidden="true" />;
 }
+
+const PLAN_STATUS_LABELS: Record<TradePlanStatus, string> = {
+  waiting_for_entry: "waiting for entry",
+  open: "open",
+  target_hit: "✓ target hit",
+  stop_hit: "✕ stop-loss hit",
+  horizon_passed: "review: horizon passed",
+};

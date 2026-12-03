@@ -9,6 +9,46 @@ export type StockUniverseSource = "default" | "index" | "watchlist" | "custom";
 export type AssetMix = "stocks" | "mutual_funds" | "mixed";
 export type AssetType = "stock" | "mutual_fund";
 
+/** Horizons a one-time stock plan can run for, in months. */
+export const TRADE_PLAN_HORIZON_MONTHS = [1, 3, 6, 12, 24, 36] as const;
+
+export type EntryAction = "buy_now" | "wait_for_pullback";
+export type TradePlanStatus = "waiting_for_entry" | "open" | "target_hit" | "stop_hit" | "horizon_passed";
+
+/** Rule-based entry / stop-loss / target for one stock, sized so the stop caps the loss. */
+export interface StockTradePlan {
+  action: EntryAction;
+  entry_price: number;
+  entry_zone_low: number;
+  entry_zone_high: number;
+  stop_loss: number;
+  target_price: number;
+  potential_gain_percent: number;
+  potential_loss_percent: number;
+  reward_to_risk: number;
+  shares: number;
+  position_cost: number;
+  loss_if_stopped: number;
+  gain_if_target: number;
+}
+
+export interface TradePlanSummary {
+  horizon_months: number;
+  /** ISO date: exit or review whatever is still open. */
+  review_by: string;
+  capital: number;
+  target_return_percent: number;
+  max_loss_percent: number;
+  invested: number;
+  cash_held_back: number;
+  gain_if_all_targets: number;
+  planned_return_percent: number;
+  loss_if_all_stops: number;
+  loss_if_all_stops_percent: number;
+  meets_target: boolean;
+  note: string;
+}
+
 export interface RecommendationRequest {
   investment_mode: InvestmentMode;
   amount: number;
@@ -20,6 +60,9 @@ export interface RecommendationRequest {
   universe_source: StockUniverseSource;
   index_ids: string[];
   custom_tickers: string[];
+  horizon_months: number;
+  target_return_percent: number;
+  max_loss_percent: number;
 }
 
 /** Stock pre-score breakdown. */
@@ -63,6 +106,8 @@ export interface PortfolioAllocation {
   approx_whole_shares: number;
   approx_units?: number | null;
   rationale: string;
+  /** One-time stock plans only. */
+  trade_plan?: StockTradePlan | null;
 }
 
 export interface CandidateSummary {
@@ -100,6 +145,8 @@ export interface RecommendationResponse {
   stock_universe_label?: string | null;
   /** Stocks looked at before the shortlist. */
   stocks_screened?: number;
+  /** One-time stock plans only. */
+  trade_plan_summary?: TradePlanSummary | null;
   disclaimer: string;
 }
 
@@ -125,6 +172,7 @@ export interface HoldingPerformance {
   price_then: number;
   price_now: number | null;
   change_percent: number | null;
+  plan_status?: TradePlanStatus | null;
 }
 
 /** GET /recommendations/{id}/performance — prices then vs now, before costs and taxes. */

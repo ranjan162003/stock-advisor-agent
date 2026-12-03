@@ -1851,6 +1851,144 @@ details[open] > .card__title--summary {
   color: var(--accent);
 }
 
+/* ---- Trade plan (issue #3) ---- */
+.trade-plan-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px dashed var(--border);
+}
+
+.trade-plan__verdict {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.trade-plan__verdict--good {
+  background: var(--good-soft);
+  color: var(--good);
+}
+
+.trade-plan__verdict--warning {
+  background: var(--warning-soft);
+  color: var(--warning);
+}
+
+.trade-plan__stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin: 14px 0;
+}
+
+@media (max-width: 760px) {
+  .trade-plan__stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.trade-plan__stats > div {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-small);
+  background: var(--surface-muted);
+}
+
+.trade-plan__stats dt {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+
+.trade-plan__stats dd {
+  margin: 2px 0 0;
+  font-size: 1.1rem;
+  font-weight: 700;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.trade-plan__stats dd span {
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.trade-plan__gain span {
+  color: var(--good);
+}
+
+.trade-plan__loss span {
+  color: var(--critical);
+}
+
+.trade-plan__fine {
+  margin: 2px 0 0;
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}
+
+.trade-plan__note {
+  margin: 0 0 8px;
+  color: var(--text-secondary);
+}
+
+.plan-tag {
+  display: block;
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: var(--warning);
+}
+
+.plan-sub {
+  display: block;
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+
+.plan-sub--gain {
+  color: var(--good);
+}
+
+.plan-sub--loss {
+  color: var(--critical);
+}
+
+.plan-status {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.plan-status--target_hit {
+  border-color: transparent;
+  background: var(--good-soft);
+  color: var(--good);
+}
+
+.plan-status--stop_hit {
+  border-color: transparent;
+  background: var(--critical-soft);
+  color: var(--critical);
+}
+
+.plan-status--horizon_passed {
+  border-color: transparent;
+  background: var(--warning-soft);
+  color: var(--warning);
+}
+
 /* ============================== Mutual funds ============================== */
 .segmented--three {
   grid-template-columns: repeat(3, minmax(0, 1fr));

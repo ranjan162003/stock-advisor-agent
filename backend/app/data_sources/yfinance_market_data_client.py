@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+from datetime import date
 from typing import Any
 
 import pandas as pd
@@ -19,18 +20,30 @@ def fetch_closing_price_history(tickers: list[str], period: str) -> dict[str, pd
     Tickers with no data (delisted, typo, wrong suffix) are simply absent from
     the result — callers report them as skipped.
     """
-    closes: dict[str, pd.Series] = {}
-    for start in range(0, len(tickers), PRICE_DOWNLOAD_CHUNK_SIZE):
-        closes.update(_download_closes(tickers[start : start + PRICE_DOWNLOAD_CHUNK_SIZE], period))
-    return closes
+    return {ticker: bars["Close"] for ticker, bars in fetch_daily_bars(tickers, period).items()}
 
 
-def _download_closes(tickers: list[str], period: str) -> dict[str, pd.Series]:
+def fetch_daily_bars(
+    tickers: list[str], period: str | None = None, start: date | None = None, min_rows: int = 20
+) -> dict[str, pd.DataFrame]:
+    """Daily High / Low / Close per ticker (adjusted), for a `period` ("1y") or since `start`.
+
+    Tickers with fewer than `min_rows` sessions are left out (too little history
+    makes indicators meaningless).
+    """
+    bars: dict[str, pd.DataFrame] = {}
+    for offset in range(0, len(tickers), PRICE_DOWNLOAD_CHUNK_SIZE):
+        bars.update(_download_bars(tickers[offset : offset + PRICE_DOWNLOAD_CHUNK_SIZE], period, start, min_rows))
+    return bars
+
+
+def _download_bars(tickers: list[str], period: str | None, start: date | None, min_rows: int) -> dict[str, pd.DataFrame]:
     if not tickers:
         return {}
     frame = yf.download(
         tickers,
-        period=period,
+        period=None if start else period,
+        start=start.isoformat() if start else None,
         interval="1d",
         auto_adjust=True,
         group_by="ticker",
@@ -40,16 +53,16 @@ def _download_closes(tickers: list[str], period: str) -> dict[str, pd.Series]:
     if frame is None or frame.empty:
         return {}
 
-    closes: dict[str, pd.Series] = {}
+    bars: dict[str, pd.DataFrame] = {}
     for ticker in tickers:
         try:
-            series = frame[ticker]["Close"] if isinstance(frame.columns, pd.MultiIndex) else frame["Close"]
+            ticker_frame = frame[ticker] if isinstance(frame.columns, pd.MultiIndex) else frame
+            ticker_bars = ticker_frame[["High", "Low", "Close"]].dropna(subset=["Close"])
         except KeyError:
             continue
-        series = series.dropna()
-        if len(series) >= 20:  # too little history makes every indicator meaningless
-            closes[ticker] = series
-    return closes
+        if len(ticker_bars) >= min_rows:
+            bars[ticker] = ticker_bars
+    return bars
 
 
 def fetch_company_profile(ticker: str) -> dict[str, Any]:

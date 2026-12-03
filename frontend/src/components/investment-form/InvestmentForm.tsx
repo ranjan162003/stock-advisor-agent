@@ -11,6 +11,7 @@ import { FormStep } from "./FormStep";
 import { InvestmentModeToggle } from "./InvestmentModeToggle";
 import { RiskLevelSlider } from "./RiskLevelSlider";
 import { StockUniversePicker, type WatchlistCounts } from "./StockUniversePicker";
+import { TradePlanFields } from "./TradePlanFields";
 
 export interface InvestmentFormValues {
   assetMix: AssetMix;
@@ -21,6 +22,9 @@ export interface InvestmentFormValues {
   universeSource: StockUniverseSource;
   indexIds: string[];
   customTickersText: string;
+  horizonMonths: number;
+  targetReturnText: string;
+  maxLossPercent: number;
 }
 
 export const INITIAL_INVESTMENT_FORM_VALUES: InvestmentFormValues = {
@@ -32,6 +36,9 @@ export const INITIAL_INVESTMENT_FORM_VALUES: InvestmentFormValues = {
   universeSource: "index",
   indexIds: ["NIFTY_100"],
   customTickersText: "",
+  horizonMonths: 12,
+  targetReturnText: "15",
+  maxLossPercent: 10,
 };
 
 interface InvestmentFormProps {
@@ -49,6 +56,7 @@ export function InvestmentForm({ values, watchlistCounts, onChange, universeIssu
 
   const amount = Number(values.amountText);
   const isRecurring = values.investmentMode === "recurring";
+  const hasTradePlan = values.investmentMode === "one_time" && values.assetMix === "stocks";
 
   return (
     <>
@@ -86,10 +94,17 @@ export function InvestmentForm({ values, watchlistCounts, onChange, universeIssu
 
       <FormStep
         number={2}
-        title="How much"
-        description="A one-time lump sum, or a regular amount you keep adding."
-        complete={amount > 0}
-        hasIssue={values.amountText !== "" && !(amount > 0)}
+        title={hasTradePlan ? "How much, how long and how much risk to lose" : "How much"}
+        description={
+          hasTradePlan
+            ? "A lump sum with a horizon, a return goal and a loss limit — each stock gets entry, stop-loss and target prices."
+            : "A one-time lump sum, or a regular amount you keep adding."
+        }
+        complete={amount > 0 && (!hasTradePlan || Number(values.targetReturnText) > 0)}
+        hasIssue={
+          (values.amountText !== "" && !(amount > 0)) ||
+          (hasTradePlan && values.targetReturnText !== "" && !(Number(values.targetReturnText) > 0))
+        }
       >
         <InvestmentModeToggle value={values.investmentMode} onChange={(mode) => update("investmentMode", mode)} />
 
@@ -132,6 +147,18 @@ export function InvestmentForm({ values, watchlistCounts, onChange, universeIssu
             </div>
           )}
         </div>
+
+        {hasTradePlan && (
+          <TradePlanFields
+            amount={amount}
+            horizonMonths={values.horizonMonths}
+            targetReturnText={values.targetReturnText}
+            maxLossPercent={values.maxLossPercent}
+            onHorizonChange={(months) => update("horizonMonths", months)}
+            onTargetReturnTextChange={(text) => update("targetReturnText", text)}
+            onMaxLossChange={(percent) => update("maxLossPercent", percent)}
+          />
+        )}
       </FormStep>
 
       <FormStep

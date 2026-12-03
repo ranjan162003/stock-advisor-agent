@@ -18,6 +18,11 @@ class TechnicalIndicators(BaseModel):
     return_1y_percent: float | None = None
     annualized_volatility_percent: float | None = None
     max_drawdown_1y_percent: float | None = None
+    # Price levels for entry / stop-loss / target plans (None on snapshots cached before they existed).
+    atr_14: float | None = Field(default=None, description="Average true range: typical daily move in INR")
+    support_20d: float | None = Field(default=None, description="Lowest low of the last 20 sessions")
+    support_60d: float | None = Field(default=None, description="Lowest low of the last 60 sessions")
+    resistance_52w: float | None = Field(default=None, description="Highest high of the last year")
 
 
 class FundamentalMetrics(BaseModel):

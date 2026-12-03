@@ -169,6 +169,14 @@ flowchart TB
    validates the reply, drops unknown tickers, makes the weights add to 100% and retries once if the reply is
    malformed.
 7. Weights become rupee amounts, plus whole shares for stocks or units for funds, and the result is saved to History.
+8. For one-time stock portfolios, each stock also gets a **trade plan** set by rules, not the AI:
+   - **Entry:** today's price, or nearby support when the RSI says the stock is stretched.
+   - **Stop-loss:** 1.5–2.5 typical daily moves (ATR) below the entry, tucked under 60-day support when that's close.
+   - **Target:** at least twice the risk, capped near the 52-week high.
+
+   Share counts are sized so that hitting every stop loses no more than your loss limit. The result says whether the
+   plan can reach your return goal, and if not, why. History later shows whether each stock hit its target or its
+   stop, replaying the daily highs and lows since the recommendation.
 
 | Invest in | What the agent chooses from |
 |---|---|
@@ -178,7 +186,7 @@ flowchart TB
 
 | Mode | Output |
 |---|---|
-| **One-time** | Rupee amount per holding, plus whole shares (stocks) or units (funds) it buys |
+| **One-time** | Rupee amount per holding, plus whole shares (stocks) or units (funds) it buys. Stocks-only portfolios also get a trade plan: horizon (1 month–3 years), return goal and loss limit in; entry, stop-loss and target per stock out. |
 | **Recurring** (monthly/yearly SIP) | Target **% allocation** to re-apply to each contribution (plus this period's rupee split) |
 
 ### SIP planner
@@ -276,6 +284,7 @@ stock-advisor-agent/
 │   │   │   ├── technical_indicators.py     SMA, RSI, returns, volatility, drawdown
 │   │   │   ├── fundamentals_extractor.py
 │   │   │   ├── candidate_scoring.py        Stock pre-score + sector-capped shortlist
+│   │   │   ├── trade_plan.py               Entry / stop-loss / target, loss-limited sizing, plan status
 │   │   │   ├── stock_snapshot_builder.py   Cache-aware per-stock data assembly
 │   │   │   ├── fund_metrics.py             CAGR, volatility, drawdown, Sharpe from NAVs
 │   │   │   ├── fund_scoring.py             Fund pre-score + category-capped shortlist
@@ -528,6 +537,9 @@ AI sees, an optional Finnhub key for extra news, and the database location.
   Figures are before tax and not adjusted for inflation. *What would have happened* is exact for the past at real NAVs
   but assumes buying on the first business day of each month.
 - The app **never places trades**. Recurring mode gives target percentages; you invest yourself.
+- **Trade plans** are estimates from a year of daily prices, not forecasts. Stop-loss orders protect only if you place
+  them with your broker, and prices can gap past them. The "since" check uses daily highs and lows, so a day that
+  touches both the stop and the target counts as the stop.
 - **Ask AI** answers take a few seconds per step: one model call per tool, so a question that needs three
   lookups makes four calls. Small local Ollama models may pick the wrong tool more often than Claude or Gemini.
 - With the Claude CLI login, the model is passed as a family alias (`opus`/`sonnet`/`haiku`) so

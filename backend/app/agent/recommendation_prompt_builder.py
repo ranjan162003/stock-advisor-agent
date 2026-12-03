@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 
+from app.analysis.trade_plan import TradeLevels
 from app.schemas.market_data_schemas import ScoredStockCandidate
 from app.schemas.mutual_fund_schemas import ScoredFundCandidate
 from app.schemas.recommendation_schemas import (
@@ -55,7 +56,9 @@ def build_recommendation_prompt(
     stock_candidates: list[ScoredStockCandidate],
     fund_candidates: list[ScoredFundCandidate],
     max_picks: int,
+    trade_levels: dict[str, TradeLevels] | None = None,
 ) -> str:
+    trade_levels = trade_levels or {}
     risk_label = RISK_LEVEL_LABELS[request.risk_level]
     min_picks = min(2, len(stock_candidates) + len(fund_candidates))
     sections = [
@@ -66,12 +69,18 @@ def build_recommendation_prompt(
         + _describe_investment(request)
         + f"\nRisk preference: {request.risk_level}/5 ({risk_label}).",
     ]
+    if request.has_trade_plan:
+        sections[-1] += (
+            f"\nTrade plan: hold for up to {request.horizon_months} months, aiming for about "
+            f"{request.target_return_percent:g}% total return; the investor accepts losing at most "
+            f"{request.max_loss_percent:g}% of the capital if stop-losses are hit."
+        )
     if stock_candidates:
         sections.append(
             "## Candidate stocks\n"
             "Pre-computed data for each stock (prices in INR; percentages are %; "
             "`prescore` is a rule-based 0-100 score — a hint, not a verdict):\n"
-            + "\n".join(_describe_stock_candidate(c) for c in stock_candidates)
+            + "\n".join(_describe_stock_candidate(c, trade_levels.get(c.snapshot.ticker)) for c in stock_candidates)
         )
     if fund_candidates:
         sections.append(
@@ -91,6 +100,15 @@ def build_recommendation_prompt(
         rules.append("- treat headlines as context; don't over-react to a single news item")
     rules += _mix_rules(request)
     rules.append(_mode_specific_rule(request))
+    if request.has_trade_plan and trade_levels:
+        rules += [
+            "- each stock has rule-based `entry`, `stop` (stop-loss) and `target` prices and `rr` (reward-to-risk); "
+            "prefer rr of 2 or more and don't change these levels",
+            f"- position sizes will be cut so that hitting every stop loses at most {request.max_loss_percent:g}% "
+            "of the capital; favour stocks whose target makes the investor's return goal reachable",
+            f"- in the summary, say plainly whether a {request.target_return_percent:g}% return in "
+            f"{request.horizon_months} months is realistic for these stocks",
+        ]
     sections.append(
         "## Task\n"
         f"Choose between {min_picks} and {max_picks} holdings ONLY from the candidates above and "
@@ -164,7 +182,7 @@ def _mode_specific_rule(request: RecommendationRequest) -> str:
     return "- favour stocks you'd be comfortable buying every period for years, not short-term trades"
 
 
-def _describe_stock_candidate(candidate: ScoredStockCandidate) -> str:
+def _describe_stock_candidate(candidate: ScoredStockCandidate, levels: TradeLevels | None = None) -> str:
     s = candidate.snapshot
     t, f = s.technicals, s.fundamentals
     data = {
@@ -189,6 +207,14 @@ def _describe_stock_candidate(candidate: ScoredStockCandidate) -> str:
         "prescore": candidate.score.total_score,
         "headlines": [h.title for h in s.headlines],
     }
+    if levels:
+        data.update(
+            entry=levels.entry_price,
+            stop=levels.stop_loss,
+            target=levels.target_price,
+            rr=round(levels.reward_to_risk, 2),
+            wait_for_pullback=levels.action.value == "wait_for_pullback",
+        )
     compact = {key: value for key, value in data.items() if value not in (None, [])}
     return "- " + json.dumps(compact, ensure_ascii=False)
 

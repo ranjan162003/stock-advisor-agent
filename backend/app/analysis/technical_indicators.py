@@ -56,7 +56,28 @@ def max_drawdown_percent(closes: pd.Series) -> float | None:
     return float(drawdowns.min() * 100)
 
 
-def compute_technical_indicators(closes: pd.Series) -> TechnicalIndicators:
+def average_true_range(highs: pd.Series, lows: pd.Series, closes: pd.Series, period: int = 14) -> float | None:
+    """Wilder's ATR: the typical daily move, counting gaps from the previous close."""
+    if len(closes) <= period:
+        return None
+    previous_close = closes.shift(1)
+    true_range = pd.concat(
+        [highs - lows, (highs - previous_close).abs(), (lows - previous_close).abs()], axis=1
+    ).max(axis=1).iloc[1:]
+    return float(true_range.ewm(alpha=1 / period, adjust=False).mean().iloc[-1])
+
+
+def lowest_low(lows: pd.Series, sessions: int) -> float | None:
+    window = lows.iloc[-sessions:].dropna()
+    return float(window.min()) if not window.empty else None
+
+
+def compute_technical_indicators(
+    closes: pd.Series, highs: pd.Series | None = None, lows: pd.Series | None = None
+) -> TechnicalIndicators:
+    """Indicators from daily closes; highs and lows (when given) add ATR and support/resistance."""
+    highs = closes if highs is None else highs.fillna(closes)
+    lows = closes if lows is None else lows.fillna(closes)
     last_close = float(closes.iloc[-1])
     sma_200 = simple_moving_average(closes, 200)
     one_year_days = min(TRADING_DAYS_PER_YEAR, len(closes) - 1)
@@ -73,6 +94,10 @@ def compute_technical_indicators(closes: pd.Series) -> TechnicalIndicators:
         return_1y_percent=_round(trailing_return_percent(closes, one_year_days)) if one_year_days >= 200 else None,
         annualized_volatility_percent=_round(annualized_volatility_percent(closes)),
         max_drawdown_1y_percent=_round(max_drawdown_percent(closes.iloc[-TRADING_DAYS_PER_YEAR:])),
+        atr_14=_round(average_true_range(highs, lows, closes, 14)),
+        support_20d=_round(lowest_low(lows, 20)),
+        support_60d=_round(lowest_low(lows, 60)),
+        resistance_52w=_round(float(highs.iloc[-TRADING_DAYS_PER_YEAR:].max())),
     )
 
 

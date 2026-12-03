@@ -1,16 +1,22 @@
-"""How a saved recommendation has done since it was made: then-price vs latest price per holding."""
+"""How a saved recommendation has done since it was made: then-price vs latest price per holding,
+and for trade plans whether each stock has hit its target or its stop-loss."""
 from __future__ import annotations
 
+import logging
 from datetime import datetime, timezone
 
 from sqlalchemy.orm import Session
 
 from app.analysis.fund_snapshot_builder import build_fund_snapshots
 from app.analysis.stock_snapshot_builder import build_stock_snapshots
+from app.analysis.trade_plan import plan_status
 from app.core.app_settings import get_settings
 from app.data_sources.default_fund_universe import is_fund_symbol, scheme_code_from_symbol
+from app.data_sources.yfinance_market_data_client import fetch_daily_bars
 from app.schemas.recommendation_schemas import HoldingPerformance, RecommendationPerformance
 from app.services.recommendation_history_service import get_recommendation_detail
+
+logger = logging.getLogger(__name__)
 
 
 def get_recommendation_performance(session: Session, record_id: int) -> RecommendationPerformance:
@@ -27,6 +33,15 @@ def get_recommendation_performance(session: Session, record_id: int) -> Recommen
         for f in build_fund_snapshots(session, fund_codes, settings).snapshots:
             latest[f.symbol] = f.metrics.latest_nav
 
+    planned = [a.ticker for a in rec.allocations if a.trade_plan]
+    bars_since = {}
+    if planned and rec.trade_plan_summary:
+        try:
+            bars_since = fetch_daily_bars(planned, start=rec.created_at.date(), min_rows=1)
+        except Exception as exc:  # status is a bonus; the price change below still works without it
+            logger.warning("Couldn't load prices since the recommendation: %s", exc)
+    today = datetime.now(timezone.utc).date()
+
     holdings = []
     for a in rec.allocations:
         now = latest.get(a.ticker)
@@ -40,6 +55,11 @@ def get_recommendation_performance(session: Session, record_id: int) -> Recommen
                 price_then=a.last_price,
                 price_now=now,
                 change_percent=change,
+                plan_status=(
+                    plan_status(a.trade_plan, bars_since.get(a.ticker), rec.trade_plan_summary.review_by, today)
+                    if a.trade_plan and rec.trade_plan_summary
+                    else None
+                ),
             )
         )
 

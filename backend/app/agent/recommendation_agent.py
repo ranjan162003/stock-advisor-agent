@@ -10,6 +10,7 @@ from app.agent.recommendation_prompt_builder import (
     build_recommendation_prompt,
 )
 from app.agent.recommendation_response_parser import ParsedRecommendation, parse_recommendation_reply
+from app.analysis.trade_plan import TradeLevels
 from app.core.app_exceptions import RecommendationParseError
 from app.schemas.market_data_schemas import ScoredStockCandidate
 from app.schemas.mutual_fund_schemas import ScoredFundCandidate
@@ -29,9 +30,12 @@ class RecommendationAgent:
         request: RecommendationRequest,
         stock_candidates: list[ScoredStockCandidate],
         fund_candidates: list[ScoredFundCandidate],
+        trade_levels: dict[str, TradeLevels] | None = None,
     ) -> ParsedRecommendation:
         allowed_tickers = {c.snapshot.ticker for c in stock_candidates} | {c.snapshot.symbol for c in fund_candidates}
-        prompt = build_recommendation_prompt(request, stock_candidates, fund_candidates, self._max_picks)
+        prompt = build_recommendation_prompt(
+            request, stock_candidates, fund_candidates, self._max_picks, trade_levels=trade_levels
+        )
 
         reply = self._provider.generate_text(prompt, self._model_name, json_schema=REPLY_JSON_SCHEMA)
         try:

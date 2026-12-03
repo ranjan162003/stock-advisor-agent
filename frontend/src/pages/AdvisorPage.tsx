@@ -186,6 +186,11 @@ function parseCustomTickers(text: string): string[] {
 function validateAmount(values: InvestmentFormValues): string | null {
   const amount = Number(values.amountText);
   if (!values.amountText || !Number.isFinite(amount) || amount <= 0) return "Enter an amount greater than ₹0.";
+  if (values.investmentMode === "one_time" && values.assetMix === "stocks") {
+    const target = Number(values.targetReturnText);
+    if (!values.targetReturnText || !Number.isFinite(target) || target <= 0 || target > 200)
+      return "Enter the return you're aiming for (1–200%).";
+  }
   return null;
 }
 
@@ -216,6 +221,9 @@ function buildRequest(values: InvestmentFormValues, providerId: ProviderId, mode
     asset_mix: values.assetMix,
     universe_source: values.universeSource,
     index_ids: values.universeSource === "index" && values.indexIds.length > 0 ? values.indexIds : ["NIFTY_100"],
+    horizon_months: values.horizonMonths,
+    target_return_percent: Number(values.targetReturnText) > 0 ? Number(values.targetReturnText) : 12,
+    max_loss_percent: values.maxLossPercent,
     custom_tickers:
       values.universeSource === "custom" && values.assetMix !== "mutual_funds"
         ? parseCustomTickers(values.customTickersText)

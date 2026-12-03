@@ -13,6 +13,7 @@ import { AllocationStackedBar } from "./AllocationStackedBar";
 import { AllocationTable } from "./AllocationTable";
 import { CandidatesConsideredTable } from "./CandidatesConsideredTable";
 import { PerformanceSincePanel } from "./PerformanceSincePanel";
+import { TradePlanCard } from "./TradePlanCard";
 
 interface RecommendationResultsProps {
   recommendation: RecommendationResponse;
@@ -95,6 +96,8 @@ export function RecommendationResults({ recommendation: rec, showPerformance = f
           </p>
         )}
       </section>
+
+      {rec.trade_plan_summary && <TradePlanCard summary={rec.trade_plan_summary} allocations={rec.allocations} />}
 
       {showPerformance && <PerformanceSincePanel recommendation={rec} />}
 

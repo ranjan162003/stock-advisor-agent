@@ -1,6 +1,7 @@
 """Request/response contracts for generating and listing recommendations."""
 from __future__ import annotations
 
+from datetime import date
 from enum import Enum
 
 from pydantic import BaseModel, Field, model_validator
@@ -46,6 +47,23 @@ class StockUniverseSource(str, Enum):
     CUSTOM = "custom"
 
 
+# How long a one-time stock plan runs before the investor reviews or exits it.
+TRADE_PLAN_HORIZON_MONTHS = (1, 3, 6, 12, 24, 36)
+
+
+class EntryAction(str, Enum):
+    BUY_NOW = "buy_now"
+    WAIT_FOR_PULLBACK = "wait_for_pullback"
+
+
+class TradePlanStatus(str, Enum):
+    WAITING_FOR_ENTRY = "waiting_for_entry"
+    OPEN = "open"
+    TARGET_HIT = "target_hit"
+    STOP_HIT = "stop_hit"
+    HORIZON_PASSED = "horizon_passed"
+
+
 RISK_LEVEL_LABELS = {
     1: "very conservative",
     2: "conservative",
@@ -67,9 +85,15 @@ class RecommendationRequest(BaseModel):
     universe_source: StockUniverseSource = StockUniverseSource.INDEX
     index_ids: list[str] = Field(default_factory=lambda: list(DEFAULT_INDEX_IDS), max_length=8)
     custom_tickers: list[str] = Field(default_factory=list, max_length=40)
+    # Trade plan (one-time stock requests): entry / stop-loss / target per stock, sized to the loss limit.
+    horizon_months: int = Field(default=12, description="1, 3, 6, 12, 24 or 36")
+    target_return_percent: float = Field(default=12, gt=0, le=200, description="Hoped-for return over the horizon")
+    max_loss_percent: float = Field(default=10, ge=1, le=30, description="Most of the capital you accept losing")
 
     @model_validator(mode="after")
     def _check_mode_specific_fields(self) -> "RecommendationRequest":
+        if self.horizon_months not in TRADE_PLAN_HORIZON_MONTHS:
+            raise ValueError(f"horizon_months must be one of {', '.join(map(str, TRADE_PLAN_HORIZON_MONTHS))}")
         if self.investment_mode is InvestmentMode.RECURRING and self.recurring_frequency is None:
             raise ValueError("recurring_frequency is required for recurring investments")
         if self.investment_mode is InvestmentMode.ONE_TIME:
@@ -89,12 +113,51 @@ class RecommendationRequest(BaseModel):
         return self
 
     @property
+    def has_trade_plan(self) -> bool:
+        """Entry/exit plans are for one-time stock portfolios (not SIPs, not funds)."""
+        return self.investment_mode is InvestmentMode.ONE_TIME and self.asset_mix is AssetMix.STOCKS
+
+    @property
     def includes_stocks(self) -> bool:
         return self.asset_mix in (AssetMix.STOCKS, AssetMix.MIXED)
 
     @property
     def includes_funds(self) -> bool:
         return self.asset_mix in (AssetMix.MUTUAL_FUNDS, AssetMix.MIXED)
+
+
+class StockTradePlan(BaseModel):
+    """Rule-based entry, stop-loss and target for one stock, sized so the stop caps the loss."""
+
+    action: EntryAction
+    entry_price: float
+    entry_zone_low: float
+    entry_zone_high: float
+    stop_loss: float
+    target_price: float
+    potential_gain_percent: float = Field(description="Entry to target")
+    potential_loss_percent: float = Field(description="Entry to stop-loss, as a positive number")
+    reward_to_risk: float
+    shares: int
+    position_cost: float
+    loss_if_stopped: float
+    gain_if_target: float
+
+
+class TradePlanSummary(BaseModel):
+    horizon_months: int
+    review_by: date = Field(description="End of the horizon: exit or review whatever is still open")
+    capital: float
+    target_return_percent: float
+    max_loss_percent: float
+    invested: float
+    cash_held_back: float = Field(description="Kept back because the stop-losses cap each position's size")
+    gain_if_all_targets: float
+    planned_return_percent: float = Field(description="Return on the capital if every target is hit")
+    loss_if_all_stops: float
+    loss_if_all_stops_percent: float
+    meets_target: bool
+    note: str
 
 
 class PortfolioAllocation(BaseModel):
@@ -109,6 +172,7 @@ class PortfolioAllocation(BaseModel):
     approx_whole_shares: int = Field(description="Whole shares the amount buys (0 for funds)")
     approx_units: float | None = Field(default=None, description="Fund units the amount buys (funds only)")
     rationale: str
+    trade_plan: StockTradePlan | None = None
 
 
 class CandidateSummary(BaseModel):
@@ -144,6 +208,7 @@ class RecommendationResponse(BaseModel):
     skipped_tickers: dict[str, str] = Field(default_factory=dict, description="ticker -> why it was skipped")
     stock_universe_label: str | None = Field(default=None, description='Where the stocks came from, e.g. "NIFTY 100"')
     stocks_screened: int = Field(default=0, description="Stocks looked at before the shortlist")
+    trade_plan_summary: TradePlanSummary | None = None
     disclaimer: str = RECOMMENDATION_DISCLAIMER
 
 
@@ -169,6 +234,7 @@ class HoldingPerformance(BaseModel):
     price_then: float = Field(description="Share price / NAV when the recommendation was made")
     price_now: float | None = Field(description="Latest close / NAV; None if it couldn't be fetched")
     change_percent: float | None
+    plan_status: TradePlanStatus | None = Field(default=None, description="Only for stocks with a trade plan")
 
 
 class RecommendationPerformance(BaseModel):
