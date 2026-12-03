@@ -19,9 +19,11 @@ interface RecommendationProgressProps {
   providerId: ProviderId;
   providerName: string;
   assetMix: AssetMix;
+  /** Stocks come from NSE indices, so big lists are screened on prices first. */
+  screensIndices?: boolean;
 }
 
-export function RecommendationProgress({ providerId, providerName, assetMix }: RecommendationProgressProps) {
+export function RecommendationProgress({ providerId, providerName, assetMix, screensIndices = false }: RecommendationProgressProps) {
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
 
   useEffect(() => {
@@ -29,8 +31,8 @@ export function RecommendationProgress({ providerId, providerName, assetMix }: R
     return () => window.clearInterval(timer);
   }, []);
 
-  const stages = buildStages(assetMix, providerName);
-  const messages = buildMessages(assetMix, providerName);
+  const stages = buildStages(assetMix, providerName, screensIndices);
+  const messages = buildMessages(assetMix, providerName, screensIndices);
   const activeStage = STAGE_START_SECONDS.reduce((active, start, i) => (elapsedSeconds >= start ? i : active), 0);
   const messageIndex = Math.floor((elapsedSeconds * 1000) / MESSAGE_ROTATE_MS) % messages.length;
   const progressPercent = Math.round(95 * (1 - Math.exp(-elapsedSeconds / PROGRESS_TIME_CONSTANT_SECONDS)));
@@ -130,10 +132,12 @@ export function RecommendationProgress({ providerId, providerName, assetMix }: R
   );
 }
 
-function buildStages(assetMix: AssetMix, providerName: string) {
+function buildStages(assetMix: AssetMix, providerName: string, screensIndices: boolean) {
   const data =
     assetMix === "stocks"
-      ? "Prices, fundamentals and news"
+      ? screensIndices
+        ? "Prices for every index stock, then fundamentals and news for the best 60"
+        : "Prices, fundamentals and news"
       : assetMix === "mutual_funds"
         ? "NAV history and fund categories"
         : "Stock prices, news and fund NAVs";
@@ -150,9 +154,11 @@ function buildStages(assetMix: AssetMix, providerName: string) {
   ];
 }
 
-function buildMessages(assetMix: AssetMix, providerName: string): string[] {
+function buildMessages(assetMix: AssetMix, providerName: string, screensIndices: boolean): string[] {
   const stockMessages = [
-    "Pulling a year of daily prices for NSE stocks…",
+    screensIndices
+      ? "Screening every stock in your indices on a year of prices…"
+      : "Pulling a year of daily prices for NSE stocks…",
     "Reading the latest company headlines…",
     "Computing moving averages, RSI and volatility…",
     "Scoring momentum, quality and valuation…",

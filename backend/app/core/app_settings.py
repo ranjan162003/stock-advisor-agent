@@ -32,9 +32,15 @@ class AppSettings(BaseSettings):
     news_headlines_per_stock: int = 4
     market_data_fetch_workers: int = 8
     finnhub_api_key: str | None = None
+    # NSE index member lists: fetched live at most once a day, else the bundled copy.
+    nse_index_live_fetch: bool = True
+    nse_index_cache_hours: float = 24
+    # Big universes (NIFTY 500...) are screened on prices alone first; only this many
+    # get the slow fundamentals + news fetch and the full score.
+    stock_prescreen_limit: int = 60
 
     # --- Agent ---
-    max_candidates_sent_to_llm: int = 12
+    max_candidates_sent_to_llm: int = 15
     # Local models are slower and follow long prompts less reliably — give them fewer.
     max_candidates_sent_to_local_llm: int = 8
     max_fund_candidates_sent_to_llm: int = 10

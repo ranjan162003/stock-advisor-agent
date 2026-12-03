@@ -6,6 +6,7 @@ from enum import Enum
 from pydantic import BaseModel, Field, model_validator
 
 from app.core.utc_time import UtcDatetime
+from app.data_sources.nse_index_catalog import DEFAULT_INDEX_IDS, NSE_INDEX_BY_ID
 from app.schemas.market_data_schemas import CandidateScore, NewsHeadline
 from app.schemas.mutual_fund_schemas import FundScore
 from app.schemas.provider_schemas import ProviderId
@@ -39,7 +40,8 @@ class AssetType(str, Enum):
 
 
 class StockUniverseSource(str, Enum):
-    DEFAULT = "default"
+    DEFAULT = "default"  # the built-in default: NIFTY 100 (same as INDEX with index_ids=["NIFTY_100"])
+    INDEX = "index"
     WATCHLIST = "watchlist"
     CUSTOM = "custom"
 
@@ -61,8 +63,9 @@ class RecommendationRequest(BaseModel):
     provider_id: ProviderId
     model_name: str | None = Field(default=None, max_length=64)
     asset_mix: AssetMix = AssetMix.STOCKS
-    # Which candidates to consider: the built-in lists, your watchlist, or (stocks only) custom tickers.
-    universe_source: StockUniverseSource = StockUniverseSource.DEFAULT
+    # Which candidates to consider: NSE indices, your watchlist, or (stocks only) custom tickers.
+    universe_source: StockUniverseSource = StockUniverseSource.INDEX
+    index_ids: list[str] = Field(default_factory=lambda: list(DEFAULT_INDEX_IDS), max_length=8)
     custom_tickers: list[str] = Field(default_factory=list, max_length=40)
 
     @model_validator(mode="after")
@@ -76,6 +79,13 @@ class RecommendationRequest(BaseModel):
                 raise ValueError("custom lists are for stocks; add funds to your watchlist instead")
             if not self.custom_tickers:
                 raise ValueError("custom_tickers must list at least one ticker")
+        if self.universe_source is StockUniverseSource.INDEX:
+            if not self.index_ids:
+                raise ValueError("index_ids must name at least one NSE index")
+            unknown = [i for i in self.index_ids if i not in NSE_INDEX_BY_ID]
+            if unknown:
+                raise ValueError(f"unknown index id(s): {', '.join(unknown)}")
+            self.index_ids = list(dict.fromkeys(self.index_ids))
         return self
 
     @property
@@ -132,6 +142,8 @@ class RecommendationResponse(BaseModel):
     risk_notes: list[str]
     candidates_considered: list[CandidateSummary]
     skipped_tickers: dict[str, str] = Field(default_factory=dict, description="ticker -> why it was skipped")
+    stock_universe_label: str | None = Field(default=None, description='Where the stocks came from, e.g. "NIFTY 100"')
+    stocks_screened: int = Field(default=0, description="Stocks looked at before the shortlist")
     disclaimer: str = RECOMMENDATION_DISCLAIMER
 
 

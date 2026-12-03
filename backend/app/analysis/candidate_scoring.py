@@ -11,8 +11,18 @@ on momentum.
 from __future__ import annotations
 
 from collections import Counter
+from datetime import datetime, timezone
+from typing import Callable, TypeVar
 
-from app.schemas.market_data_schemas import CandidateScore, ScoredStockCandidate, StockSnapshot
+from app.schemas.market_data_schemas import (
+    CandidateScore,
+    FundamentalMetrics,
+    ScoredStockCandidate,
+    StockSnapshot,
+    TechnicalIndicators,
+)
+
+T = TypeVar("T")
 
 NEUTRAL_SCORE = 50.0
 
@@ -29,6 +39,8 @@ SCORE_WEIGHTS_BY_RISK_LEVEL = {
 }
 
 MAX_SHORTLISTED_PER_SECTOR = 3
+# The price-only pre-screen keeps a wider net per sector; the final shortlist narrows it.
+MAX_PRESCREENED_PER_SECTOR = 12
 
 
 def scale_to_score(value: float, worst: float, best: float) -> float:
@@ -105,24 +117,55 @@ def score_candidate(snapshot: StockSnapshot, risk_level: int) -> CandidateScore:
     )
 
 
-def shortlist_candidates(snapshots: list[StockSnapshot], risk_level: int, limit: int) -> list[ScoredStockCandidate]:
-    """Highest total score first, capped per sector so the LLM sees a diversified set."""
+def shortlist_candidates(
+    snapshots: list[StockSnapshot], risk_level: int, limit: int, per_sector_cap: int | None = MAX_SHORTLISTED_PER_SECTOR
+) -> list[ScoredStockCandidate]:
+    """Highest total score first, capped per sector so the LLM sees a diversified set.
+
+    `per_sector_cap=None` turns the cap off, for when the user deliberately picked
+    one sector (e.g. only NIFTY Bank).
+    """
     scored = sorted(
         (ScoredStockCandidate(snapshot=s, score=score_candidate(s, risk_level)) for s in snapshots),
         key=lambda candidate: candidate.score.total_score,
         reverse=True,
     )
-    shortlisted: list[ScoredStockCandidate] = []
+    return _take_diversified(scored, lambda c: c.snapshot.sector, limit, per_sector_cap)
+
+
+def prescreen_score(technicals: TechnicalIndicators, risk_level: int) -> float:
+    """Score from prices alone (momentum + risk fit), used to thin out big universes cheaply."""
+    snapshot = StockSnapshot(
+        ticker="", company_name="", technicals=technicals, fundamentals=FundamentalMetrics(),
+        fetched_at=datetime.now(timezone.utc),
+    )
+    w_momentum, _, _, w_risk = SCORE_WEIGHTS_BY_RISK_LEVEL[risk_level]
+    return _weighted_average([(momentum_score(snapshot), w_momentum), (risk_fit_score(snapshot, risk_level), w_risk)])
+
+
+def prescreen_tickers(
+    technicals_by_ticker: dict[str, TechnicalIndicators], sector_by_ticker: dict[str, str], risk_level: int, limit: int
+) -> list[str]:
+    """The `limit` best tickers on price-only scores, spread across sectors."""
+    ranked = sorted(technicals_by_ticker, key=lambda t: prescreen_score(technicals_by_ticker[t], risk_level), reverse=True)
+    return _take_diversified(ranked, sector_by_ticker.get, limit, MAX_PRESCREENED_PER_SECTOR)
+
+
+def _take_diversified(
+    ranked: list[T], sector_of: Callable[[T], str | None], limit: int, per_sector_cap: int | None
+) -> list[T]:
+    """Best first, with at most `per_sector_cap` per sector (no cap when None)."""
+    taken: list[T] = []
     per_sector: Counter[str] = Counter()
-    for candidate in scored:
-        sector = candidate.snapshot.sector or "Unknown"
-        if per_sector[sector] >= MAX_SHORTLISTED_PER_SECTOR:
+    for item in ranked:
+        sector = sector_of(item) or "Unknown"
+        if per_sector_cap is not None and per_sector[sector] >= per_sector_cap:
             continue
-        shortlisted.append(candidate)
+        taken.append(item)
         per_sector[sector] += 1
-        if len(shortlisted) == limit:
+        if len(taken) == limit:
             break
-    return shortlisted
+    return taken
 
 
 def _weighted_average(parts: list[tuple[float, float]]) -> float:

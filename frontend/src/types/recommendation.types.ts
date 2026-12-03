@@ -4,7 +4,8 @@ import type { ProviderId } from "./provider.types";
 
 export type InvestmentMode = "one_time" | "recurring";
 export type RecurringFrequency = "monthly" | "yearly";
-export type StockUniverseSource = "default" | "watchlist" | "custom";
+/** "default" is the built-in NIFTY 100; "index" uses `index_ids`. */
+export type StockUniverseSource = "default" | "index" | "watchlist" | "custom";
 export type AssetMix = "stocks" | "mutual_funds" | "mixed";
 export type AssetType = "stock" | "mutual_fund";
 
@@ -17,6 +18,7 @@ export interface RecommendationRequest {
   model_name: string | null;
   asset_mix: AssetMix;
   universe_source: StockUniverseSource;
+  index_ids: string[];
   custom_tickers: string[];
 }
 
@@ -94,6 +96,10 @@ export interface RecommendationResponse {
   risk_notes: string[];
   candidates_considered: CandidateSummary[];
   skipped_tickers: Record<string, string>;
+  /** Where the stocks came from, e.g. "NIFTY 100" (absent on older saved results). */
+  stock_universe_label?: string | null;
+  /** Stocks looked at before the shortlist. */
+  stocks_screened?: number;
   disclaimer: string;
 }
 

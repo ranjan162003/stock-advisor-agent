@@ -19,6 +19,7 @@ export interface InvestmentFormValues {
   recurringFrequency: RecurringFrequency;
   riskLevel: number;
   universeSource: StockUniverseSource;
+  indexIds: string[];
   customTickersText: string;
 }
 
@@ -28,7 +29,8 @@ export const INITIAL_INVESTMENT_FORM_VALUES: InvestmentFormValues = {
   amountText: "50000",
   recurringFrequency: "monthly",
   riskLevel: 3,
-  universeSource: "default",
+  universeSource: "index",
+  indexIds: ["NIFTY_100"],
   customTickersText: "",
 };
 
@@ -65,7 +67,7 @@ export function InvestmentForm({ values, watchlistCounts, onChange, universeIssu
               assetMix,
               // Custom lists hold stock tickers, so they don't apply to a funds-only request.
               universeSource:
-                assetMix === "mutual_funds" && values.universeSource === "custom" ? "default" : values.universeSource,
+                assetMix === "mutual_funds" && values.universeSource === "custom" ? "index" : values.universeSource,
             })
           }
         />
@@ -73,9 +75,11 @@ export function InvestmentForm({ values, watchlistCounts, onChange, universeIssu
         <StockUniversePicker
           assetMix={values.assetMix}
           source={values.universeSource}
+          indexIds={values.indexIds}
           customTickersText={values.customTickersText}
           watchlistCounts={watchlistCounts}
           onSourceChange={(source) => update("universeSource", source)}
+          onIndexIdsChange={(ids) => update("indexIds", ids)}
           onCustomTickersTextChange={(text) => update("customTickersText", text)}
         />
       </FormStep>

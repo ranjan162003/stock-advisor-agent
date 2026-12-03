@@ -110,7 +110,12 @@ export function RecommendationResults({ recommendation: rec, showPerformance = f
       </div>
 
       <AgentReasoningPanel summary={rec.summary} allocations={rec.allocations} riskNotes={rec.risk_notes} />
-      <CandidatesConsideredTable candidates={rec.candidates_considered} skippedTickers={rec.skipped_tickers} />
+      <CandidatesConsideredTable
+        candidates={rec.candidates_considered}
+        skippedTickers={rec.skipped_tickers}
+        universeLabel={rec.stock_universe_label ?? null}
+        stocksScreened={rec.stocks_screened ?? 0}
+      />
     </div>
   );
 }

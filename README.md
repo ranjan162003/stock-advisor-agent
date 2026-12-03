@@ -157,12 +157,14 @@ flowchart TB
 1. You choose stocks, funds or a mix, an amount (one-time or SIP), a risk level (1–5), and which list to pick from.
 2. The backend fetches data and caches it for 6 hours. For stocks that's a year of daily prices, the latest
    fundamentals and recent headlines from Yahoo Finance. For funds it's the full NAV history from mfapi.in.
+   Lists bigger than 60 stocks (e.g. NIFTY 500) are first screened on prices alone, and only the best 60 get the
+   slower fundamentals and news fetch. A cold NIFTY 500 run takes about 40 s; with a warm cache it takes about 1 s.
 3. It computes metrics. For stocks: returns, moving averages, RSI, volatility and max drawdown. For funds: 1-year
    return, 3- and 5-year CAGR, volatility, worst drawdown and Sharpe ratio.
 4. Each candidate gets a transparent 0–100 pre-score, weighted for your risk level. Funds also get a 1–5 risk class
    from their category (liquid/debt up to small cap).
-5. The best candidates go to the AI model: up to 12 stocks and 10 funds, fewer for Ollama, with at most 3 stocks per
-   sector and 2 funds per category.
+5. The best candidates go to the AI model: up to 15 stocks and 10 funds, fewer for Ollama, with at most 3 stocks per
+   sector and 2 funds per category. The sector limit is dropped when you pick only sector indices (e.g. NIFTY Bank).
 6. The model picks 2–6 holdings and weights them. In a mix it also decides the stock/fund balance. The backend
    validates the reply, drops unknown tickers, makes the weights add to 100% and retries once if the reply is
    malformed.
@@ -170,7 +172,7 @@ flowchart TB
 
 | Invest in | What the agent chooses from |
 |---|---|
-| **Stocks** | 24 large NSE stocks, your stock watchlist, or a custom ticker list |
+| **Stocks** | NSE indices (default NIFTY 100). You can pick any mix of 10 market-cap indices (NIFTY 50 to NIFTY 500, Midcap, Smallcap) and 14 sector indices (Bank, IT, Pharma, FMCG, Auto...). Or use your stock watchlist, or a custom ticker list. |
 | **Mutual funds** | 18 popular Direct-Growth funds (index, large/flexi/mid/small cap, ELSS, hybrid, debt, gold), or the funds on your watchlist |
 | **Mix of both** | Both lists. The agent sets the stock/fund balance from your risk level, and conservative investors get more funds. |
 
@@ -260,7 +262,9 @@ stock-advisor-agent/
 │   │   │   ├── chat_schemas.py             Ask-AI conversations, messages, send request
 │   │   │   └── watchlist_schemas.py
 │   │   ├── data_sources/
-│   │   │   ├── default_stock_universe.py   24 NSE large caps + ticker normalizing
+│   │   │   ├── default_stock_universe.py   24 NSE large caps (watchlist suggestions) + ticker normalizing
+│   │   │   ├── nse_index_catalog.py        NSE index members: live CSV (daily cache) or bundled copy
+│   │   │   ├── nse_indices/                Bundled NSE index member lists (offline fallback)
 │   │   │   ├── yfinance_market_data_client.py  Stock prices + fundamentals (Yahoo)
 │   │   │   ├── news_headlines_client.py    Yahoo search news (+ optional Finnhub)
 │   │   │   ├── default_fund_universe.py    18 popular Direct-Growth funds + fund risk classes
@@ -372,7 +376,7 @@ Interactive docs: **http://localhost:8000/docs** (while the backend runs). All r
 |---|---|
 | Recommendations | `POST /recommendations` · `GET /recommendations` (history) · `GET /recommendations/{id}` · `GET /recommendations/{id}/performance` (then vs now) · `DELETE /recommendations/{id}` |
 | AI connectors | `GET /providers` · `GET /providers/{id}` · `POST /providers/{id}/login` · `PUT` / `DELETE /providers/{id}/api-key` |
-| Stocks | `GET /stocks/default-universe` · `GET /stocks/{ticker}/snapshot` |
+| Stocks | `GET /stocks/default-universe` · `GET /stocks/indices` · `GET /stocks/indices/{id}/constituents` · `GET /stocks/{ticker}/snapshot` |
 | Stock watchlist | `GET /watchlist` · `POST /watchlist` · `DELETE /watchlist/{ticker}` |
 | Mutual funds | `GET /funds/search?q=&category=&include_all_plans=` · `GET /funds/categories` · `GET /funds/default-universe` |
 | Fund watchlist | `GET /watchlist/funds` · `POST /watchlist/funds` · `DELETE /watchlist/funds/{scheme_code}` |

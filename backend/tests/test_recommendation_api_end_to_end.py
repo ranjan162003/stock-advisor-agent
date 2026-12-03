@@ -24,6 +24,7 @@ class FakeOllamaProvider(BaseLlmProvider):
 
     def __init__(self):
         self.prompts: list[str] = []
+        self.stock_requests: list[tuple[list[str], dict]] = []  # (tickers, options) per snapshot build
         self.reply = (
             '{"picks": [{"ticker": "TCS.NS", "weight_percent": 70, "rationale": "Quality"},'
             '{"ticker": "ITC.NS", "weight_percent": 30, "rationale": "Defensive"}],'
@@ -76,14 +77,16 @@ def client_and_provider(monkeypatch):
 
     provider = FakeOllamaProvider()
     monkeypatch.setattr(recommendation_service, "get_llm_provider", lambda _: provider)
-    monkeypatch.setattr(
-        recommendation_service,
-        "build_stock_snapshots",
-        lambda session, tickers, settings: SnapshotBuildResult(
+
+    def fake_build_stock_snapshots(session, tickers, settings, **options):
+        provider.stock_requests.append((tickers, options))
+        return SnapshotBuildResult(
             snapshots=[fake_snapshot("TCS.NS", 4000), fake_snapshot("ITC.NS", 450), fake_snapshot("INFY.NS", 1800)],
             skipped={"BAD.NS": "No price history found"},
-        ),
-    )
+            screened_count=len(tickers),
+        )
+
+    monkeypatch.setattr(recommendation_service, "build_stock_snapshots", fake_build_stock_snapshots)
 
     monkeypatch.setattr(
         recommendation_service,
@@ -198,3 +201,70 @@ def test_custom_ticker_list_is_rejected_for_funds_only(client_and_provider):
               "asset_mix": "mutual_funds", "universe_source": "custom", "custom_tickers": ["TCS", "INFY"]},
     )
     assert response.status_code == 422
+
+
+def test_default_universe_is_nifty_100_and_is_prescreened(client_and_provider):
+    client, provider = client_and_provider
+    response = client.post(
+        "/api/recommendations",
+        json={"investment_mode": "one_time", "amount": 50000, "risk_level": 3, "provider_id": "ollama"},
+    )
+    assert response.status_code == 201, response.text
+    tickers, options = provider.stock_requests[0]
+    assert len(tickers) == 100 and "RELIANCE.NS" in tickers
+    assert options["known"]["RELIANCE.NS"].sector  # names and sectors come from the index list
+    assert options["prescreen_limit"] == 60 and options["risk_level"] == 3
+    body = response.json()
+    assert body["stock_universe_label"] == "NIFTY 100"
+    assert body["stocks_screened"] == 100
+
+
+def test_several_indices_are_merged_without_duplicates(client_and_provider):
+    client, provider = client_and_provider
+    response = client.post(
+        "/api/recommendations",
+        json={"investment_mode": "one_time", "amount": 50000, "risk_level": 3, "provider_id": "ollama",
+              "universe_source": "index", "index_ids": ["NIFTY_50", "NIFTY_100", "NIFTY_BANK"]},
+    )
+    assert response.status_code == 201, response.text
+    tickers, _ = provider.stock_requests[0]
+    assert len(tickers) == len(set(tickers)) == 105  # NIFTY 50 sits inside NIFTY 100; 5 banks are extra
+    assert response.json()["stock_universe_label"] == "NIFTY 50 + NIFTY 100 + NIFTY Bank"
+
+
+def test_unknown_index_is_rejected(client_and_provider):
+    client, _ = client_and_provider
+    response = client.post(
+        "/api/recommendations",
+        json={"investment_mode": "one_time", "amount": 50000, "risk_level": 3, "provider_id": "ollama",
+              "universe_source": "index", "index_ids": ["NIFTY_9000"]},
+    )
+    assert response.status_code == 422
+    assert "NIFTY_9000" in response.text
+
+
+def test_index_list_endpoints(client_and_provider):
+    client, _ = client_and_provider
+    indices = {i["id"]: i for i in client.get("/api/stocks/indices").json()}
+    assert indices["NIFTY_500"]["size"] > 490 and indices["NIFTY_BANK"]["category"] == "sector"
+    members = client.get("/api/stocks/indices/NIFTY_50/constituents").json()
+    assert len(members) == 50 and all(m["ticker"].endswith(".NS") for m in members)
+    assert client.get("/api/stocks/indices/NOPE/constituents").status_code == 400
+
+
+def test_sector_only_indices_are_not_capped_per_sector(client_and_provider, monkeypatch):
+    client, provider = client_and_provider
+    seen = []
+    real_shortlist = recommendation_service.shortlist_candidates
+    monkeypatch.setattr(
+        recommendation_service, "shortlist_candidates",
+        lambda *args, **kwargs: seen.append(kwargs["per_sector_cap"]) or real_shortlist(*args, **kwargs),
+    )
+    for index_ids in (["NIFTY_BANK"], ["NIFTY_BANK", "NIFTY_50"]):
+        response = client.post(
+            "/api/recommendations",
+            json={"investment_mode": "one_time", "amount": 50000, "risk_level": 3, "provider_id": "ollama",
+                  "universe_source": "index", "index_ids": index_ids},
+        )
+        assert response.status_code == 201, response.text
+    assert seen == [None, 3]

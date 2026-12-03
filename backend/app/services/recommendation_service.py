@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from app.agent.allocation_calculator import calculate_allocations
 from app.agent.providers.llm_provider_registry import get_llm_provider
 from app.agent.recommendation_agent import RecommendationAgent
-from app.analysis.candidate_scoring import shortlist_candidates
+from app.analysis.candidate_scoring import MAX_SHORTLISTED_PER_SECTOR, shortlist_candidates
 from app.analysis.fund_scoring import shortlist_funds
 from app.analysis.fund_snapshot_builder import build_fund_snapshots
 from app.analysis.stock_snapshot_builder import build_stock_snapshots
@@ -34,7 +34,7 @@ from app.schemas.recommendation_schemas import (
     RecommendationRequest,
     RecommendationResponse,
 )
-from app.services.stock_universe_service import resolve_candidate_fund_codes, resolve_candidate_tickers
+from app.services.stock_universe_service import resolve_candidate_fund_codes, resolve_candidate_stocks
 
 logger = logging.getLogger(__name__)
 
@@ -56,10 +56,26 @@ def generate_recommendation(session: Session, request: RecommendationRequest) ->
     skipped: dict[str, str] = {}
 
     stock_candidates: list[ScoredStockCandidate] = []
+    universe_label: str | None = None
+    stocks_screened = 0
     if request.includes_stocks:
-        stock_result = build_stock_snapshots(session, resolve_candidate_tickers(session, request), settings)
+        universe = resolve_candidate_stocks(session, request)
+        stock_result = build_stock_snapshots(
+            session,
+            universe.tickers,
+            settings,
+            known=universe.known,
+            risk_level=request.risk_level,
+            prescreen_limit=settings.stock_prescreen_limit,
+        )
         skipped.update(stock_result.skipped)
-        stock_candidates = shortlist_candidates(stock_result.snapshots, request.risk_level, limit=stock_limit)
+        universe_label, stocks_screened = universe.label, stock_result.screened_count
+        stock_candidates = shortlist_candidates(
+            stock_result.snapshots,
+            request.risk_level,
+            limit=stock_limit,
+            per_sector_cap=MAX_SHORTLISTED_PER_SECTOR if universe.diversify_sectors else None,
+        )
 
     fund_candidates: list[ScoredFundCandidate] = []
     if request.includes_funds:
@@ -111,6 +127,8 @@ def generate_recommendation(session: Session, request: RecommendationRequest) ->
         candidates_considered=[_summarize_stock(c, c.snapshot.ticker in picked) for c in stock_candidates]
         + [_summarize_fund(c, c.snapshot.symbol in picked) for c in fund_candidates],
         skipped_tickers=skipped,
+        stock_universe_label=universe_label,
+        stocks_screened=stocks_screened,
     )
     update_recommendation_response_json(session, record, response.model_dump_json())
     return response

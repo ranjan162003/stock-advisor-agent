@@ -71,3 +71,10 @@ class UniverseStock(BaseModel):
     ticker: str
     company_name: str
     sector: str
+
+
+class StockIndexInfo(BaseModel):
+    id: str
+    name: str
+    category: str = Field(description='"broad" (market-cap based) or "sector"')
+    size: int = Field(description="Number of member stocks")

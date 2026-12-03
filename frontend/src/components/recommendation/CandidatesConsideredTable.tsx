@@ -7,10 +7,18 @@ import { AssetTypePill } from "./AssetTypePill";
 interface CandidatesConsideredTableProps {
   candidates: CandidateSummary[];
   skippedTickers: Record<string, string>;
+  /** Where the stocks came from (e.g. "NIFTY 100") and how many were screened. */
+  universeLabel?: string | null;
+  stocksScreened?: number;
 }
 
 /** Every shortlisted stock/fund the agent saw, its rule-based pre-score, and (for stocks) its headlines. */
-export function CandidatesConsideredTable({ candidates, skippedTickers }: CandidatesConsideredTableProps) {
+export function CandidatesConsideredTable({
+  candidates,
+  skippedTickers,
+  universeLabel = null,
+  stocksScreened = 0,
+}: CandidatesConsideredTableProps) {
   const [expandedTicker, setExpandedTicker] = useState<string | null>(null);
   const skipped = Object.entries(skippedTickers);
   const hasFunds = candidates.some((c) => c.asset_type === "mutual_fund");
@@ -28,6 +36,12 @@ export function CandidatesConsideredTable({ candidates, skippedTickers }: Candid
           for funds: long-run returns, risk-adjusted return, downside and risk fit. It shortlists candidates; the AI
           makes the final choice.
         </p>
+        {universeLabel && stocksScreened > 0 && hasStocks && (
+          <p className="muted">
+            Screened <strong>{stocksScreened}</strong> stocks from <strong>{universeLabel}</strong>; the best{" "}
+            {candidates.filter((c) => c.asset_type !== "mutual_fund").length} went to the AI.
+          </p>
+        )}
         <div className="table-scroll">
           <table className="data-table data-table--compact">
             <thead>

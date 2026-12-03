@@ -24,7 +24,8 @@ import type { RecommendationRequest, RecommendationResponse } from "../types/rec
 import { formatInr } from "../utils/displayFormatters";
 import { ASSET_MIX_LABELS, RISK_LEVEL_LABELS, describeInvestmentMode } from "../utils/investmentLabels";
 
-const UNIVERSE_LABELS = { default: "Built-in list", watchlist: "My watchlist", custom: "Custom stocks" };
+const UNIVERSE_LABELS = { default: "NIFTY 100", index: "NSE indices", watchlist: "My watchlist", custom: "Custom stocks" };
+const MAX_INDICES = 8;
 
 export function AdvisorPage() {
   const { activeProviderId, activeModel, activeStatus } = useProviderConnections();
@@ -166,6 +167,7 @@ export function AdvisorPage() {
             providerId={activeProviderId}
             providerName={activeStatus?.display_name ?? "AI"}
             assetMix={formValues.assetMix}
+            screensIndices={formValues.universeSource === "index" && formValues.assetMix !== "mutual_funds"}
           />
         )}
         {recommendation && <RecommendationResults recommendation={recommendation} />}
@@ -188,6 +190,10 @@ function validateAmount(values: InvestmentFormValues): string | null {
 }
 
 function validateUniverse(values: InvestmentFormValues, watchlist: WatchlistCounts): string | null {
+  if (values.universeSource === "index" && values.assetMix !== "mutual_funds") {
+    if (values.indexIds.length === 0) return "Pick at least one index.";
+    if (values.indexIds.length > MAX_INDICES) return `Pick at most ${MAX_INDICES} indices.`;
+  }
   if (values.universeSource === "custom" && parseCustomTickers(values.customTickersText).length < 2)
     return "Enter at least 2 tickers.";
   if (values.universeSource === "watchlist") {
@@ -209,6 +215,7 @@ function buildRequest(values: InvestmentFormValues, providerId: ProviderId, mode
     model_name: model || null,
     asset_mix: values.assetMix,
     universe_source: values.universeSource,
+    index_ids: values.universeSource === "index" && values.indexIds.length > 0 ? values.indexIds : ["NIFTY_100"],
     custom_tickers:
       values.universeSource === "custom" && values.assetMix !== "mutual_funds"
         ? parseCustomTickers(values.customTickersText)
